@@ -267,7 +267,7 @@ python -m pytest plugins/web-tools/ddg/ hermes-agent/tools/test_ddg_search_tool.
 
 ## Known Limitations
 - 40-46% of URLs blocked by Cloudflare/WAF — proxy retry recovers 5-10%
-- IMDB and Wikipedia block plain HTTP (JS/API needed); Reddit is reachable for reads through the keyless Arctic Shift archive (`reddit` subcommand, and an automatic rung in `read`), though that data is a historical snapshot
+- IMDB and Wikipedia block plain HTTP (JS/API needed); Reddit is reachable through the keyless Arctic Shift archive (`reddit` subcommand, plus automatic rungs in `read` and in the standalone deep-read), though that data is a historical snapshot
 - Relevance scoring is keyword-based — wrong-person/same-name pages can slip into visual reports
 - No browser in the default read ladder — JS-heavy SPA content needs the optional `mfetch` tier (Moli binary, `danger-full-access` in a sandbox)
 - Visual queries download every candidate image to check size/format — the phase takes minutes (progress is now logged); the number embedded in the report can be capped in the GUI (0 = all)

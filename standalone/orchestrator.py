@@ -675,6 +675,30 @@ def _candidate_matches_query(url, title, query):
     return title_len >= 30
 
 
+def _reddit_archive_html(url, max_chars=24000):
+    """Wrap an archived Reddit thread as minimal HTML for the normal pipeline.
+
+    The standalone deep-read works on raw HTML (trafilatura + image extraction),
+    so the archive rung hands it the same shape as any other page. Reddit serves
+    a JS shell to plain HTTP: measured on a real thread, 20 characters of text
+    behind a full app shell — the HTML-length fallbacks upstream never fire for
+    that, hence the explicit archive rung.
+    """
+    try:
+        page = vwe._fetch_reddit_archive(url, max_chars=max_chars)
+    except Exception:
+        return None
+    if not page or not page.get("content"):
+        return None
+    import html as _html_mod
+    body = "".join(
+        "<p>%s</p>" % _html_mod.escape(line)
+        for line in page["content"].splitlines() if line.strip())
+    # No <h1>: the archived content already starts with its own "# title".
+    return ("<html><body><article data-source=\"reddit-archive\">%s</article>"
+            "</body></html>" % body)
+
+
 def _deep_read_and_extract(pages, top_n=10, query="", verbose=True, log=None, query_type="general", max_imgs_per_page=5):
     """Deep-read pages: fetch full content + extract images from raw HTML.
     Applies content cleaning, relevance filtering, and domain dedup (max 1 per dedup key).
@@ -731,6 +755,13 @@ def _deep_read_and_extract(pages, top_n=10, query="", verbose=True, log=None, qu
         url = p.get("url", "")
         try:
             raw_html = direct_results.get(url)
+            # Reddit archive rung: reddit.com answers plain HTTP with a JS shell.
+            if (not raw_html or len(raw_html) < 500) and vwe._is_reddit_url(url):
+                archived_html = _reddit_archive_html(url)
+                if archived_html:
+                    raw_html = archived_html
+                    if log:
+                        log(f"    [reddit-archive] recovered from the archive: {url[:60]}")
             # Jina fallback for JS-heavy sites (Wikipedia, etc.)
             if not raw_html or len(raw_html) < 500:
                 try:
@@ -780,6 +811,19 @@ def _deep_read_and_extract(pages, top_n=10, query="", verbose=True, log=None, qu
                     pass
             text = _extract_main_content(raw_html)
             text = _clean_content(text)
+
+            # A JS shell can be long in HTML yet carry almost no text (measured
+            # on a reddit.com thread: 20 chars). The length fallbacks above test
+            # HTML, so a thin extraction is the signal that matters here.
+            if len(text or "") < 300 and vwe._is_reddit_url(url):
+                archived_html = _reddit_archive_html(url)
+                if archived_html:
+                    retry_text = _clean_content(_extract_main_content(archived_html))
+                    if len(retry_text or "") > len(text or ""):
+                        text = retry_text
+                        raw_html = archived_html
+                        if log:
+                            log(f"    [reddit-archive] thin shell replaced: {url[:60]}")
 
             # Relevance filter: for visual queries, images matter more than text
             text_len = len(text) if text else 0

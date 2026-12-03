@@ -24,6 +24,9 @@ if str(HERE) not in sys.path:
 REPO_ROOT = HERE.parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+STANDALONE_DIR = REPO_ROOT / "standalone"
+if str(STANDALONE_DIR) not in sys.path:
+    sys.path.insert(0, str(STANDALONE_DIR))
 
 import reddit_archive as ra  # noqa: E402
 
@@ -254,6 +257,25 @@ def test_visit_website_does_not_use_archive_for_other_hosts(monkeypatch):
 
 
 # ── bridge subcommand ──────────────────────────────────────────────────────
+
+def test_standalone_deep_read_uses_archive(monkeypatch):
+    """The standalone deep-read works on raw HTML and bypasses visit_website,
+    so it needs its own rung — otherwise a Reddit thread is a 20-char shell."""
+    import orchestrator as orch
+    shell = ("<html><body><div id='root'></div>"
+             "<script src='app.js'></script>Skip to main content</body></html>")
+    monkeypatch.setattr(orch.vwe, "_fetch",
+                        lambda url, referrer=None, cookies=None: shell)
+    monkeypatch.setattr(orch.vwe, "_fetch_reddit_archive",
+                        lambda url, max_chars=24000: {
+                            "title": "Archived thread",
+                            "content": "# Archived thread\n" + "useful comment " * 40})
+    deep, _imgs = orch._deep_read_and_extract(
+        [{"url": "https://www.reddit.com/r/rust/comments/abc123/x/", "title": "t"}],
+        top_n=3, query="useful comment", verbose=False, query_type="general")
+    assert deep, "page should survive the relevance filter"
+    assert "useful comment" in (deep[0].get("deep_text") or "")
+
 
 def test_bridge_reddit_search(monkeypatch):
     import webtools_bridge as bridge
