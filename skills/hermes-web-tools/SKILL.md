@@ -84,6 +84,15 @@ python "d:\Arx\Software Downloads\Hermes copy\hermes-dev\webtools_bridge.py" ren
 # a full page. Use to verify facts quickly or to spot-check many URLs.
 python "d:\Arx\Software Downloads\Hermes copy\hermes-dev\webtools_bridge.py" probe --url "https://example.com" --claim "some factual claim" --out "$env:TEMP\w_probe.json"
 
+# REDDIT — keyless Reddit search and threads via the Arctic Shift archive.
+# Reddit serves Cloudflare/JS walls to plain HTTP; the archive has posts (from
+# 2005) and comment trees. Data is a HISTORICAL SNAPSHOT — say so when citing.
+# `read` also falls back to this archive automatically for reddit.com URLs.
+# Keyword search is best-effort (the index times out on wide queries; the
+# client then matches a subreddit's recent posts locally and says so in `note`).
+python "d:\Arx\Software Downloads\Hermes copy\hermes-dev\webtools_bridge.py" reddit --mode search --subreddit rust --limit 10 --out "$env:TEMP\w_reddit.json"
+python "d:\Arx\Software Downloads\Hermes copy\hermes-dev\webtools_bridge.py" reddit --mode thread --url "https://www.reddit.com/r/rust/comments/<id>/" --limit 100 --out "$env:TEMP\w_thread.json"
+
 # MFETCH — full-browser render via Moli (vendored moli/moli.exe): REAL V8 +
 # network, so it renders SPAs (React/Vue/Next.js CSR sites) that the Deno
 # happy-dom worker (inline JS only, sandboxed no-net) cannot extract.
@@ -166,6 +175,13 @@ Optional flags:
 - Fail-open: if Moli is unavailable, blocked by the sandbox (common in this
   environment), or returns a challenge shell, falls back to the plain `read`
   ladder. Use `mfetch` when `render` returns a weak/challenge result.
+
+**reddit** → `{ source:"arctic-shift", count, posts[], note? }` (search) or
+`{ source:"arctic-shift", post{...}, comments[], count, truncated, note? }` (thread)
+- `posts[]`: `{ id, title, subreddit, author, score, num_comments, date, url, permalink, selftext, removed }`.
+- `comments[]`: `{ id, author, score, depth, body, collapsed }` — `depth` 0 is top level, `collapsed: true` marks unexpanded `more` nodes.
+- Errors are honest codes: `need_scope` (keyword search needs a subreddit), `rate_limited`, `timeout`, `not_found`, `no_id`, `blocked`, `unavailable`.
+- `note` says the data is archived. `removed` marks `[removed]`/`[deleted]` posts — never present those as content.
 
 **probe** → `{ url, match(bool), claim, source, chars, excerpts[], blocked?, wayback_ts? }`
 - Token-cheap verification: `match:true` + up to 3 short excerpts proves the page
@@ -280,6 +296,8 @@ python "d:\Arx\Software Downloads\Hermes copy\hermes-dev\webtools_bridge.py" pro
 | one read took ~16 s | full ladder ran (direct → Jina → Wayback) | normal; repeats hit the disk cache in ~0.5 s |
 | `mfetch` took ~7 s | settle delay (default 5 s) + browser start | normal; `--moli-settle 0` is faster but returns empty on challenged pages |
 | images stay small / no full-size upgrade | Imagus sieve rules missing or stale (not vendored — upstream has no license) | auto-fetched on first use; refresh explicitly with `python plugins/web-tools/ddg/sieve_update.py` |
+| reddit URL returns `reddit-archive` | direct fetch hit Reddit's wall; the archive answered (by design) | cite it as archived; comments come from the tree. `reddit --mode search` works too |
+| reddit `need_scope` | the archive rejects keyword search without a subreddit | pass `--subreddit`, or search the web and `read` the thread URL |
 
 Env kill-switches do not persist between pwsh calls — set and run in ONE invocation,
 e.g. `$env:HERMES_WALL_MEMORY="0"; python "<bridge>" read --url ... --out ...`.

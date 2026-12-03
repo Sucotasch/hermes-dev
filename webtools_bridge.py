@@ -592,7 +592,7 @@ def cmd_read(mod, args):
                                      "another source")
     elif live_kind:
         _wall_note(args.url, "wall", live_kind)
-    elif source not in ("failed", "wayback") and chars >= 500:
+    elif source not in ("failed", "wayback", "reddit-archive") and chars >= 500:
         _wall_note(args.url, "ok")
 
     if source == "wayback":
@@ -932,6 +932,48 @@ def cmd_mfetch(mod, args):
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
+#  Reddit archive (keyless, Arctic Shift)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def cmd_reddit(mod, args):
+    """Search or read Reddit through the keyless Arctic Shift archive.
+
+    Reddit blocks plain HTTP clients; the archive serves posts and comment
+    trees from historical dumps. Data is a snapshot (dumps lag the live site),
+    and every result carries ``source: "arctic-shift"`` plus a note saying so.
+    """
+    try:
+        if str(PLUGIN_DIR) not in sys.path:
+            sys.path.insert(0, str(PLUGIN_DIR))
+        import reddit_archive
+    except Exception as exc:
+        return {"error": "unavailable", "detail": str(exc)[:160]}
+
+    mode = (getattr(args, "mode", "") or "search").lower()
+    limit = getattr(args, "limit", 25) or 25
+    if mode == "thread":
+        if not args.url:
+            return {"error": "no_id",
+                    "detail": "thread mode needs --url (a /comments/<id> link, "
+                              "t3_<id> or a bare id)"}
+        result = reddit_archive.thread(args.url, max_comments=limit)
+    elif mode == "search":
+        result = reddit_archive.search(
+            args.query or None,
+            subreddit=getattr(args, "subreddit", "") or None,
+            limit=limit,
+            after=getattr(args, "after", "") or None)
+    else:
+        return {"error": "bad_mode", "detail": "mode must be search or thread"}
+
+    if not result.get("error"):
+        # Archive content proves the ARCHIVE works, not that reddit.com is
+        # reachable — never clear the host's wall state from this path.
+        pass
+    return result
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
 #  Probe mode (token-cheap claim verification)
 # ═══════════════════════════════════════════════════════════════════════════════
 
@@ -1019,7 +1061,7 @@ def cmd_probe(mod, args):
 
 def _build_parser():
     ap = argparse.ArgumentParser(description="Hermes Web Tools Bridge v3")
-    ap.add_argument("cmd", choices=["search", "read", "image", "expand", "render", "probe", "mfetch"],
+    ap.add_argument("cmd", choices=["search", "read", "image", "expand", "render", "probe", "mfetch", "reddit"],
                     help="Subcommand")
     # shared
     ap.add_argument("--out", default="",
@@ -1047,6 +1089,13 @@ def _build_parser():
                     help="Grace period in ms for page scripts (default 500)")
     ap.add_argument("--moli-timeout", type=float, default=MOLI_TIMEOUT,
                     help="Moli browser timeout in seconds (default 30.0)")
+    # reddit (Arctic Shift archive)
+    ap.add_argument("--mode", choices=["search", "thread"], default="search",
+                    help="reddit: search archived posts or read one thread")
+    ap.add_argument("--subreddit", default="", help="reddit search: subreddit name")
+    ap.add_argument("--limit", type=int, default=25,
+                    help="reddit: max posts (search) or comments (thread)")
+    ap.add_argument("--after", default="", help="reddit search: YYYY-MM-DD lower bound")
     ap.add_argument("--moli-settle", type=int, default=MOLI_SETTLE_MS,
                     help="Ms to let a page settle before Moli dumps it (default 8000; "
                          "0 = dump immediately, which returns empty on JS challenges)")
@@ -1099,6 +1148,8 @@ def main():
             result = cmd_probe(mod, args)
         elif args.cmd == "mfetch":
             result = cmd_mfetch(mod, args)
+        elif args.cmd == "reddit":
+            result = cmd_reddit(mod, args)
     except Exception as e:
         result["error"] = repr(e)
         result["trace"] = traceback.format_exc()

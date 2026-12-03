@@ -29,7 +29,7 @@ One policy-free backend feeds three consumers:
 - **Quality Evidence Selection**: RRF fusion of multi-variant results, title-normalized dedup, MMR diversification (aspect-aware), saturation-based expansion stop, BM25-ranked evidence chunk selection, optional cross-encoder reranking (`DDG_RERANK=1`).
 - **Clean Content Extraction**: Trafilatura main-content extraction (guarded, legacy fallback) plus readability-style cleaning of nav/footer/boilerplate.
 - **No-LLM Standalone Mode**: `--no-llm` (CLI) / *No LLM checkbox* (GUI) runs the standalone pipeline with zero LLM requests — the report is built from the gathered evidence only (honest "synthesis skipped" note instead of a summary section). A manual query type (`--query-type` / GUI dropdown) skips just the classification call; enrichment/synthesis stay on with patient timeouts for slow-loading local servers.
-- **AI-Agent Bridge (DeepSeek Harness et al.)**: `webtools_bridge.py` exposes the whole pipeline as seven zero-API CLI primitives — `search`, `read` (fetch + extract page text, Wayback fallback), `image`, `expand` (Level-2), `render` (inline-JS via vendored Deno, no headless browser), `probe` (claim verification), `mfetch` (full-browser tier) — with disk caching (repeat calls ~0.5 s), anti-bot challenge detection, TLS impersonation, and optional proxy. Output is UTF-8 JSON to a file; stdout stays ASCII-safe. The agent (Claude Code, Codex, DSH, any CLI-driven agent) reads the evidence and synthesizes itself — the bridge never calls an LLM.
+- **AI-Agent Bridge (DeepSeek Harness et al.)**: `webtools_bridge.py` exposes the whole pipeline as eight zero-API CLI primitives — `search`, `read` (fetch + extract page text, Wayback fallback), `image`, `expand` (Level-2), `render` (inline-JS via vendored Deno, no headless browser), `probe` (claim verification), `mfetch` (full-browser tier), `reddit` (keyless Reddit search/threads via the Arctic Shift archive) — with disk caching (repeat calls ~0.5 s), anti-bot challenge detection, TLS impersonation, and optional proxy. Output is UTF-8 JSON to a file; stdout stays ASCII-safe. The agent (Claude Code, Codex, DSH, any CLI-driven agent) reads the evidence and synthesizes itself — the bridge never calls an LLM.
 - **Agent-Side Synthesis**: raw JSON evidence packs for the agent, or local-LLM synthesis into cited Markdown reports.
 
 ---
@@ -208,7 +208,9 @@ python webtools_bridge.py image --query "red panda" --out "$env:TEMP\w_image.jso
 python webtools_bridge.py expand --query "topic" --urls "https://a.example,https://b.example" --out "$env:TEMP\w_expand.json"
 python webtools_bridge.py render --url "https://js-heavy.example" --out "$env:TEMP\w_render.json"
 python webtools_bridge.py probe --claim "llama.cpp supports flash attention" --out "$env:TEMP\w_probe.json"
-python webtools_bridge.py mfetch --url "https://spa-app.example" --out "$env:TEMP\w_mfetch.json"   # needs moli/moli.exe; degrades to read without it
+python webtools_bridge.py mfetch --url "https://spa-app.example" --out "$env:TEMP\w_mfetch.json"
+python webtools_bridge.py reddit --mode search --subreddit rust --limit 10 --out "$env:TEMP\w_reddit.json"
+python webtools_bridge.py reddit --mode thread --url "https://www.reddit.com/r/rust/comments/<id>/" --limit 100 --out "$env:TEMP\w_thread.json"   # needs moli/moli.exe; degrades to read without it
 ```
 
 Bridge-only extras over the backend:
@@ -265,7 +267,7 @@ python -m pytest plugins/web-tools/ddg/ hermes-agent/tools/test_ddg_search_tool.
 
 ## Known Limitations
 - 40-46% of URLs blocked by Cloudflare/WAF — proxy retry recovers 5-10%
-- IMDB, Wikipedia, Reddit blocked without JS execution or API access
+- IMDB and Wikipedia block plain HTTP (JS/API needed); Reddit is reachable for reads through the keyless Arctic Shift archive (`reddit` subcommand, and an automatic rung in `read`), though that data is a historical snapshot
 - Relevance scoring is keyword-based — wrong-person/same-name pages can slip into visual reports
 - No browser in the default read ladder — JS-heavy SPA content needs the optional `mfetch` tier (Moli binary, `danger-full-access` in a sandbox)
 - Visual queries download every candidate image to check size/format — the phase takes minutes (progress is now logged); the number embedded in the report can be capped in the GUI (0 = all)

@@ -282,6 +282,60 @@ def _fetch_jina(url):
     return None
 
 
+def _is_reddit_url(url):
+    """True for reddit.com / redd.it (fail-open: False when the module is absent)."""
+    try:
+        from reddit_archive import is_reddit_url as _ra_is
+        return bool(_ra_is(url))
+    except Exception:
+        return False
+
+
+def _fetch_reddit_archive(url, max_chars=MAX_CHARS, max_comments=60):
+    """Render a Reddit thread from the Arctic Shift archive (historical).
+
+    Reddit answers plain HTTP with Cloudflare/JS walls, so a blocked thread is
+    recovered from the keyless archive instead: post + comment tree, flattened
+    with depth markers. Returns a page dict or None (callers fall through to
+    Wayback). Data is a snapshot — the caller labels it ``reddit-archive``.
+    """
+    try:
+        from reddit_archive import thread as _ra_thread
+    except Exception:
+        return None
+    try:
+        data = _ra_thread(url, max_comments=max_comments)
+    except Exception:
+        return None
+    if not data or data.get("error") or not data.get("post"):
+        return None
+    post = data["post"] or {}
+    lines = [f"# {post.get('title') or url}", ""]
+    meta = [part for part in (
+        f"r/{post['subreddit']}" if post.get("subreddit") else "",
+        f"u/{post['author']}" if post.get("author") else "",
+        post.get("date") or "") if part]
+    if meta:
+        lines += [" · ".join(meta), ""]
+    if post.get("selftext"):
+        lines += [post["selftext"], ""]
+    for comment in data.get("comments") or []:
+        if not isinstance(comment, dict):
+            continue
+        prefix = ">" * min(int(comment.get("depth") or 0) + 1, 5)
+        header = f"{prefix} **{comment.get('author') or 'unknown'}**"
+        if comment.get("score") is not None:
+            header += f" ({comment['score']})"
+        lines.append(f"{header}: {comment.get('body') or ''}")
+    text = "\n".join(lines).strip()
+    if len(text) < 200:
+        return None
+    return {"title": post.get("title") or url, "headings": {}, "links": [],
+            "images": [], "content": text[:max_chars],
+            "published": post.get("date") or "",
+            "source": "reddit-archive", "url": url}
+
+
 def _fetch_wayback(url):
     """Wayback Machine fallback — return snapshot HTML or None.
 
@@ -1122,7 +1176,14 @@ def visit_website(url, max_chars=MAX_CHARS, find_terms=None, max_links=50, max_i
             html = jina_html
             source = "jina"
         else:
-            # ── Step 2b: Wayback Machine fallback ──
+            # ── Step 2b: Reddit archive (historical, keyless) ──
+            # Reddit's walls are mostly permanent for plain HTTP; the archive is
+            # a better rung than Wayback for threads (post + comment tree).
+            if _is_reddit_url(url):
+                reddit_page = _fetch_reddit_archive(url, max_chars)
+                if reddit_page:
+                    return reddit_page
+            # ── Step 2c: Wayback Machine fallback ──
             # Direct + Jina both failed or returned challenge shells. Try the
             # nearest archive.org snapshot (historical content, honestly labeled).
             wb_html = _fetch_wayback(url)
@@ -1219,6 +1280,15 @@ def visit_website(url, max_chars=MAX_CHARS, find_terms=None, max_links=50, max_i
         published = ""
     if not published and meta_published:
         published = meta_published
+
+    # A JS shell can be long in HTML yet carry almost no text (measured on a
+    # reddit.com thread: 20 characters while the HTML was a full app shell).
+    # The ladder above only checks HTML length, so a thin extraction is the
+    # signal that matters — for Reddit the archive is the reliable source.
+    if len(text or "") < 300 and _is_reddit_url(url):
+        reddit_page = _fetch_reddit_archive(url, max_chars)
+        if reddit_page:
+            return reddit_page
 
     result = {
         "title": parser.title,

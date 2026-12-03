@@ -43,6 +43,14 @@ Nothing here bundles them: they are ordinary dependencies a user installs.
 |---|---|---|
 | Imagus sieve rules | `kuzn123/Imagus-Sieve-RuBoard` (`master/update.txt`) | upstream declares **no license**, so no snapshot is committed. `sieve_update.py` fetches it into the local cache on demand |
 
+## Services queried at runtime (no code, no data redistributed)
+
+| Service | Terms | Note |
+|---|---|---|
+| [Arctic Shift](https://github.com/ArthurHeitmann/arctic_shift) API (`arctic-shift.photon-reddit.com`) | repo has **no license**; the API is a free public service with dynamic rate limits | `reddit_archive.py` is our own client — no code from that repo. Used for Reddit posts/comment trees (archived data). Rate limits are honoured via `X-RateLimit-Reset`; the client backs off once and then fails honestly |
+| [Wayback Machine](https://archive.org) availability API | archive.org terms | read fallback; 429 backoff implemented |
+| [r.jina.ai](https://jina.ai) reader proxy | third-party service | read fallback for blocked pages; the target URL is disclosed to them (`source:"jina"` in results) |
+
 ## Ideas and prior art (no third-party code copied)
 
 | Project | License | What we took |
@@ -52,6 +60,7 @@ Nothing here bundles them: they are ordinary dependencies a user installs.
 | [tinyfish-cookbook](https://github.com/tinyfish-io/tinyfish-cookbook) | MIT | doctor-skill pattern and landscape-report recipe (prompt text written here) |
 | [hermes-plugin-web-local](https://github.com/enzo-adami/hermes-plugin-web-local) | MIT | SSRF-check pattern, reimplemented std-only; it also pointed us at Hermes' own `tools/url_safety` |
 | [hermes-jina](https://github.com/Adolanium/hermes-jina) | MIT | the anonymous Jina concurrency limit (2) — a documented fact, not code |
+| [research-sources](https://github.com/SamuelZ12/research-sources) | MIT | its `reddit_archive.py` was consulted as a **reference** for Arctic Shift pitfalls (removal placeholders, wrong-post detection, malformed trees, 429 handling) and its output contract (`items`/`rejected`/`error.code`, exit codes 0/66/1). Our client was written independently; no code copied |
 | `soxoj/maigret`, `thezveroboy/reddit-dl`, `TheGP/untidetect-tools` | MIT / none / none | evaluated, not used |
 
 ## Trademarks
